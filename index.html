@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="corporate">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Buffett Business Economics Analyzer</title>
+<link href="https://cdn.jsdelivr.net/npm/daisyui@latest" rel="stylesheet" type="text/css" />
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@latest/dist/chart.umd.min.js"></script>
+<style>
+  body { background:#f5f6f8; }
+  .num-in { width:100%; min-width:90px; text-align:right; padding:4px 6px; border:1px solid #d6d9de; border-radius:6px; background:#fff; font-size:13px; }
+  .num-in:focus { outline:2px solid #3b82f6; border-color:transparent; }
+  .yr-in { width:100%; min-width:90px; text-align:center; font-weight:700; padding:4px; border:1px solid #cbd5e1; border-radius:6px; background:#eef2ff; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; white-space:nowrap; }
+  .p-pass { background:#dcfce7; color:#166534; } .p-warn { background:#fef9c3; color:#854d0e; }
+  .p-fail { background:#fee2e2; color:#991b1b; } .p-na { background:#e5e7eb; color:#4b5563; }
+  .grp td { background:#f1f5f9; font-weight:700; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:#475569; }
+  .hint { font-size:11px; color:#64748b; font-weight:400; }
+  .card-box { background:#fff; border-radius:14px; box-shadow:0 1px 3px rgba(0,0,0,.08); padding:20px; }
+  .quote { border-left:4px solid #1e3a8a; padding-left:12px; font-style:italic; color:#334155; }
+  @media print { .no-print { display:none !important; } body { background:#fff; } }
+</style>
+</head>
+<body class="text-slate-800">
+
+<!-- HEADER -->
+<header class="bg-gradient-to-r from-blue-950 to-blue-800 text-white">
+  <div class="max-w-7xl mx-auto px-5 py-7">
+    <h1 class="text-3xl font-bold">Buffett Business Economics Analyzer</h1>
+    <p class="mt-2 text-blue-100 max-w-3xl">Enter a company's numbers and get a plain-language verdict on its business economics, using the principles Warren Buffett describes: durable competitive advantage, high returns on capital, low capital needs, conservative debt, rational management, owner earnings and margin of safety.</p>
+    <div class="flex flex-wrap gap-2 mt-4 no-print">
+      <button class="btn btn-sm" onclick="loadSample()">Load sample company</button>
+      <button class="btn btn-sm" onclick="clearAll()">Clear all</button>
+      <button class="btn btn-sm" onclick="exportJSON()">Export (JSON)</button>
+      <label class="btn btn-sm">Import (JSON)<input type="file" accept=".json" class="hidden" onchange="importJSON(event)"></label>
+      <button class="btn btn-sm" onclick="window.print()">Print / PDF</button>
+      <a href="#results" class="btn btn-sm btn-warning">Jump to results ↓</a>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-5 py-6 space-y-6">
+
+  <!-- HOW TO -->
+  <div class="card-box">
+    <div class="grid md:grid-cols-3 gap-4 text-sm">
+      <div><div class="font-bold text-blue-900 mb-1">① Enter the company</div>Name, currency and units. Use the same unit (e.g. millions) for every number. Shares use the same unit as well (e.g. millions of shares).</div>
+      <div><div class="font-bold text-blue-900 mb-1">② Enter 5–10 years of data</div>Take the figures from annual reports (10-K or annual report): income statement, cash flow statement and balance sheet. Buffett looks for <b>consistency over many years</b>, not just one good year.</div>
+      <div><div class="font-bold text-blue-900 mb-1">③ Judge the business and its price</div>Answer the qualitative questions and set your valuation assumptions. The page calculates everything live and saves it in your browser.</div>
+    </div>
+  </div>
+
+  <!-- COMPANY -->
+  <div class="card-box">
+    <h2 class="text-xl font-bold mb-3">1 · Company</h2>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <label class="form-control"><span class="text-xs font-semibold">Company name</span><input id="c_name" class="input input-bordered input-sm w-full" oninput="setMeta()"></label>
+      <label class="form-control"><span class="text-xs font-semibold">Ticker</span><input id="c_ticker" class="input input-bordered input-sm w-full" oninput="setMeta()"></label>
+      <label class="form-control"><span class="text-xs font-semibold">Industry</span><input id="c_industry" class="input input-bordered input-sm w-full" oninput="setMeta()"></label>
+      <label class="form-control"><span class="text-xs font-semibold">Currency</span><input id="c_currency" class="input input-bordered input-sm w-full" oninput="setMeta()"></label>
+      <label class="form-control"><span class="text-xs font-semibold">Unit of figures</span>
+        <select id="c_unit" class="select select-bordered select-sm w-full" onchange="setMeta()"><option>millions</option><option>thousands</option><option>billions</option><option>units</option></select></label>
+    </div>
+  </div>
+
+  <!-- FINANCIAL DATA -->
+  <div class="card-box">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <h2 class="text-xl font-bold">2 · Financial history <span class="hint">(oldest year left → newest year right)</span></h2>
+      <div class="flex gap-2 no-print">
+        <button class="btn btn-xs btn-outline" onclick="addYear()">+ Add year</button>
+        <button class="btn btn-xs btn-outline" onclick="removeYear()">− Remove oldest year</button>
+      </div>
+    </div>
+    <div class="overflow-x-auto"><table class="table table-sm" id="dataTable"></table></div>
+  </div>
+
+  <!-- QUALITATIVE + VALUATION -->
+  <div class="grid lg:grid-cols-2 gap-6">
+    <div class="card-box">
+      <h2 class="text-xl font-bold mb-1">3 · Qualitative judgment</h2>
+      <p class="hint mb-3">Numbers show the past. These questions are about the future — Buffett's "four filters": understandable business, favourable long-term economics, able and trustworthy management, sensible price.</p>
+      <div id="qualBox" class="space-y-2"></div>
+      <label class="form-control mt-3"><span class="text-xs font-semibold">Main source of the moat</span>
+        <select id="moatType" class="select select-bordered select-sm w-full" onchange="setMeta()">
+          <option value="">– choose –</option><option>Brand / intangible assets</option><option>Network effect</option><option>Switching costs</option><option>Low-cost producer / scale</option><option>Regulatory licence / patents</option><option>Efficient scale / local monopoly</option><option>No clear moat</option>
+        </select></label>
+      <label class="form-control mt-3"><span class="text-xs font-semibold">Your notes</span><textarea id="notes" rows="3" class="textarea textarea-bordered w-full" oninput="setMeta()"></textarea></label>
+    </div>
+
+    <div class="card-box">
+      <h2 class="text-xl font-bold mb-1">4 · Price & valuation assumptions</h2>
+      <p class="hint mb-3">Intrinsic value = the discounted owner earnings the business will produce for the rest of its life. Be conservative — Buffett prefers being "approximately right rather than precisely wrong".</p>
+      <div class="grid grid-cols-2 gap-3" id="valBox"></div>
+    </div>
+  </div>
+
+  <!-- RESULTS -->
+  <section id="results" class="space-y-6">
+    <div class="card-box">
+      <div class="grid md:grid-cols-4 gap-5 items-center">
+        <div class="flex flex-col items-center">
+          <div id="scoreRing" class="radial-progress text-primary" style="--value:0; --size:9rem; --thickness:12px;" role="progressbar">0%</div>
+          <div class="text-sm mt-2 font-semibold">Buffett score</div>
+        </div>
+        <div class="md:col-span-3">
+          <h2 class="text-2xl font-bold" id="verdictTitle">–</h2>
+          <p class="mt-2" id="verdictText"></p>
+          <div class="grid sm:grid-cols-3 gap-3 mt-4 text-center" id="kpiStrip"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid md:grid-cols-3 lg:grid-cols-6 gap-3" id="catCards"></div>
+
+    <div class="grid lg:grid-cols-2 gap-6">
+      <div class="card-box"><h3 class="font-bold mb-2">✅ Strengths</h3><ul id="strengths" class="list-disc pl-5 space-y-1 text-sm"></ul></div>
+      <div class="card-box"><h3 class="font-bold mb-2">⚠️ Concerns</h3><ul id="concerns" class="list-disc pl-5 space-y-1 text-sm"></ul></div>
+    </div>
+
+    <div class="card-box">
+      <h2 class="text-xl font-bold mb-3">Detailed Buffett tests</h2>
+      <div class="overflow-x-auto"><table class="table table-sm" id="testTable"></table></div>
+    </div>
+
+    <div class="card-box">
+      <h2 class="text-xl font-bold mb-3">Year-by-year key ratios</h2>
+      <div class="overflow-x-auto"><table class="table table-sm table-zebra" id="ratioTable"></table></div>
+    </div>
+
+    <div class="grid lg:grid-cols-2 gap-6">
+      <div class="card-box"><h3 class="font-bold mb-2">Revenue, net income & owner earnings</h3><canvas id="ch1" height="220"></canvas></div>
+      <div class="card-box"><h3 class="font-bold mb-2">Margins (moat indicator)</h3><canvas id="ch2" height="220"></canvas></div>
+      <div class="card-box"><h3 class="font-bold mb-2">Return on equity & return on invested capital</h3><canvas id="ch3" height="220"></canvas></div>
+      <div class="card-box"><h3 class="font-bold mb-2">Per share: EPS, owner earnings, book value</h3><canvas id="ch4" height="220"></canvas></div>
+    </div>
+
+    <div class="card-box">
+      <h2 class="text-xl font-bold mb-3">Intrinsic value & margin of safety</h2>
+      <div class="grid lg:grid-cols-2 gap-6">
+        <div id="oeBridge"></div>
+        <div id="ivBox"></div>
+      </div>
+      <h3 class="font-bold mt-6 mb-2">Sensitivity: intrinsic value per share <span class="hint">(green = above current price)</span></h3>
+      <div class="overflow-x-auto"><table class="table table-sm text-center" id="sensTable"></table></div>
+    </div>
+
+    <div class="card-box">
+      <h2 class="text-xl font-bold mb-3">Buffett's principles in a nutshell</h2>
+      <div class="grid md:grid-cols-2 gap-4 text-sm">
+        <p class="quote">"It's far better to buy a wonderful company at a fair price than a fair company at a wonderful price."</p>
+        <p class="quote">"The most important thing in evaluating businesses is determining the competitive advantage of any given company and, above all, the durability of that advantage."</p>
+        <p class="quote">"Rule No. 1: Never lose money. Rule No. 2: Never forget rule No. 1." — hence the margin of safety.</p>
+        <p class="quote">"Price is what you pay; value is what you get."</p>
+      </div>
+      <p class="hint mt-4">This tool is an educational framework based on Buffett's shareholder letters and the popular rules of thumb derived from them (e.g. in "Warren Buffett and the Interpretation of Financial Statements"). Thresholds are guidelines, not laws — banks, insurers and utilities need industry-specific interpretation. Not investment advice.</p>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------- DEFINITIONS ----------
+const FIELDS = [
+  {g:'Income statement'},
+  {k:'revenue', l:'Revenue', h:'Total sales / turnover'},
+  {k:'grossProfit', l:'Gross profit', h:'Revenue − cost of goods sold'},
+  {k:'sga', l:'SG&A expenses', h:'Selling, general & administrative'},
+  {k:'rnd', l:'R&D expenses', h:'Research & development (0 if none)'},
+  {k:'da', l:'Depreciation & amortization', h:'From cash flow statement'},
+  {k:'operatingIncome', l:'Operating income (EBIT)', h:'Profit before interest & tax'},
+  {k:'interest', l:'Interest expense', h:'Positive number'},
+  {k:'netIncome', l:'Net income', h:'Profit attributable to shareholders'},
+  {k:'shares', l:'Diluted shares outstanding', h:'Same unit as above (e.g. millions)'},
+  {g:'Cash flow statement'},
+  {k:'capex', l:'Capital expenditures', h:'Positive number (purchases of PP&E)'},
+  {k:'dWC', l:'Increase in working capital', h:'Increase = positive, decrease = negative'},
+  {k:'dividends', l:'Dividends paid', h:'Positive number'},
+  {k:'buybacks', l:'Share buybacks', h:'Positive number'},
+  {g:'Balance sheet'},
+  {k:'equity', l:"Shareholders' equity", h:'Book value'},
+  {k:'ltDebt', l:'Long-term debt', h:'Incl. long-term lease liabilities if material'},
+  {k:'cash', l:'Cash & short-term investments', h:''},
+];
+const KEYS = FIELDS.filter(f=>f.k).map(f=>f.k);
+
+const QUAL = [
+  {k:'q1', t:'Do I understand how this business makes money? (circle of competence)'},
+  {k:'q2', t:'Does it have a durable competitive advantage (moat) that competitors cannot easily copy?'},
+  {k:'q3', t:'Will the product be needed and look similar in 10–20 years?'},
+  {k:'q4', t:'Does it have pricing power (can it raise prices without losing customers)?'},
+  {k:'q5', t:'Is management honest and candid with shareholders?'},
+  {k:'q6', t:'Does management allocate capital rationally (smart buybacks, sensible acquisitions)?'},
+  {k:'q7', t:'Is management owner-oriented (meaningful insider ownership, reasonable pay)?'},
+  {k:'q8', t:'Is the business so good that even average management could run it?'},
+  {k:'q9', t:'Would I be happy holding it if the stock market closed for 10 years?'},
+];
+
+const VAL = [
+  {k:'price', l:'Current share price', h:'Per share, in currency'},
+  {k:'startPrice', l:'Share price in first year', h:'For the "$1 retained test" (optional)'},
+  {k:'discount', l:'Discount rate %', h:'Your required return (Buffett: ~10% or long bond rate)'},
+  {k:'growth', l:'Owner-earnings growth % (next years)', h:'Be conservative'},
+  {k:'horizon', l:'Growth period (years)', h:'Typically 10'},
+  {k:'terminal', l:'Terminal growth % (afterwards)', h:'≈ inflation, 2–3%'},
+  {k:'maintPct', l:'Maintenance share of capex %', h:'Capex needed just to stay competitive'},
+  {k:'tax', l:'Tax rate % (for ROIC)', h:'Effective or statutory'},
+  {k:'treasury', l:'10-year government bond yield %', h:'For the earnings-yield comparison'},
+  {k:'mos', l:'Required margin of safety %', h:'Buffett/Graham: 25–50%'},
+  {k:'oeBasis', l:'Owner-earnings base', h:'Latest year or 3-year average', sel:[['latest','Latest year'],['avg3','3-year average']]},
+];
+
+// ---------- STATE ----------
+const LS='buffettAnalyzerV1';
+function emptyState(){
+  const y=new Date().getFullYear()-1, years=[y-4,y-3,y-2,y-1,y];
+  const data={}; KEYS.forEach(k=>data[k]=years.map(()=>''));
+  return {meta:{name:'',ticker:'',industry:'',currency:'USD',unit:'millions',moat:'',notes:''}, years, data,
+    val:{price:'',startPrice:'',discount:10,growth:5,horizon:10,terminal:2.5,maintPct:100,tax:21,treasury:4.2,mos:30,oeBasis:'avg3'}, qual:{}};
+}
+function sampleState(){
+  return {meta:{name:'Sample Beverage Co. (illustrative numbers)',ticker:'SMPL',industry:'Consumer staples / beverages',currency:'USD',unit:'millions',moat:'Brand / intangible assets',notes:'Illustrative data only – replace with real figures from the annual reports.'},
+    years:[2021,2022,2023,2024,2025],
+    data:{revenue:[38000,43000,45700,47000,49500], grossProfit:[23300,25000,26500,28700,30200], sga:[12100,12900,13900,14600,15200], rnd:[0,0,0,0,0],
+      da:[1450,1260,1260,1130,1100], operatingIncome:[10300,10900,11300,12000,13000], interest:[1600,880,1520,1650,1600], netIncome:[9770,9570,10700,10600,11300],
+      shares:[4340,4330,4320,4310,4300], capex:[1370,1480,1850,1900,1950], dWC:[200,-100,300,150,100], dividends:[7250,7600,7950,8300,8600], buybacks:[100,100,1400,1200,1300],
+      equity:[23000,24100,25900,24900,26500], ltDebt:[38100,36400,35500,34000,33000], cash:[9700,9500,9400,10500,11000]},
+    val:{price:68,startPrice:55,discount:9,growth:5,horizon:10,terminal:2.5,maintPct:80,tax:21,treasury:4.2,mos:25,oeBasis:'avg3'},
+    qual:{q1:2,q2:2,q3:2,q4:2,q5:2,q6:1,q7:1,q8:2,q9:2}};
+}
+let S = load() || emptyState();
+function load(){ try{ return JSON.parse(localStorage.getItem(LS)); }catch(e){ return null; } }
+function save(){ localStorage.setItem(LS, JSON.stringify(S)); }
+
+// ---------- HELPERS ----------
+const isNum = x => x!==null && x!=='' && x!==undefined && !isNaN(x) && isFinite(x);
+const N = x => isNum(x) ? +x : null;
+const div = (a,b) => (a==null||b==null||b===0) ? null : a/b;
+const avg = arr => { const v=arr.filter(x=>x!=null && isFinite(x)); return v.length? v.reduce((a,b)=>a+b,0)/v.length : null; };
+const lastVal = arr => { for(let i=arr.length-1;i>=0;i--) if(arr[i]!=null && isFinite(arr[i])) return arr[i]; return null; };
+const firstIdx = arr => arr.findIndex(x=>x!=null && isFinite(x));
+const lastIdx = arr => { for(let i=arr.length-1;i>=0;i--) if(arr[i]!=null && isFinite(arr[i])) return i; return -1; };
+function cagr(arr){ const i=firstIdx(arr), j=lastIdx(arr); if(i<0||j<=i) return null; const a=arr[i], b=arr[j]; if(a<=0||b<=0) return null; return Math.pow(b/a,1/(j-i))-1; }
+const pct = (x,d=1) => x==null ? '–' : (x===Infinity ? '∞' : (x*100).toFixed(d)+'%');
+const fx = (x,d=1) => x==null ? '–' : (x===Infinity ? '∞' : (+x).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d}));
+const cur = (x,d=2) => x==null ? '–' : (S.meta.currency||'')+' '+fx(x,d);
+const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- RENDER INPUTS ----------
+function renderMeta(){
+  c_name.value=S.meta.name; c_ticker.value=S.meta.ticker; c_industry.value=S.meta.industry; c_currency.value=S.meta.currency;
+  c_unit.value=S.meta.unit; moatType.value=S.meta.moat||''; notes.value=S.meta.notes||'';
+}
+function setMeta(){
+  S.meta={name:c_name.value,ticker:c_ticker.value,industry:c_industry.value,currency:c_currency.value,unit:c_unit.value,moat:moatType.value,notes:notes.value};
+  schedule();
+}
+function renderTable(){
+  let h='<thead><tr><th class="min-w-[230px]">Item <span class="hint">('+esc(S.meta.unit)+')</span></th>';
+  S.years.forEach((y,i)=> h+=`<th><input class="yr-in" value="${esc(y)}" oninput="S.years[${i}]=this.value;schedule()"></th>`);
+  h+='</tr></thead><tbody>';
+  FIELDS.forEach(f=>{
+    if(f.g){ h+=`<tr class="grp"><td colspan="${S.years.length+1}">${f.g}</td></tr>`; return; }
+    h+=`<tr><td><div class="font-medium">${f.l}</div><div class="hint">${f.h}</div></td>`;
+    S.years.forEach((y,i)=> h+=`<td><input type="number" step="any" class="num-in" value="${esc(S.data[f.k][i])}" oninput="S.data['${f.k}'][${i}]=this.value;schedule()"></td>`);
+    h+='</tr>';
+  });
+  dataTable.innerHTML=h+'</tbody>';
+}
+function renderQual(){
+  qualBox.innerHTML = QUAL.map(q=>{
+    const v=S.qual[q.k];
+    const opt=(val,lab)=>`<option value="${val}" ${String(v)===String(val)?'selected':''}>${lab}</option>`;
+    return `<div class="flex items-center justify-between gap-3 border-b border-slate-100 pb-2">
+      <span class="text-sm">${q.t}</span>
+      <select class="select select-bordered select-xs w-28 shrink-0" onchange="S.qual['${q.k}']=this.value===''?undefined:+this.value;schedule()">
+        ${opt('','Unsure')}${opt(2,'Yes')}${opt(1,'Partly')}${opt(0,'No')}</select></div>`;
+  }).join('');
+}
+function renderVal(){
+  valBox.innerHTML = VAL.map(f=>{
+    const inp = f.sel
+      ? `<select class="select select-bordered select-sm w-full" onchange="S.val['${f.k}']=this.value;schedule()">${f.sel.map(o=>`<option value="${o[0]}" ${S.val[f.k]===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select>`
+      : `<input type="number" step="any" class="input input-bordered input-sm w-full" value="${esc(S.val[f.k])}" oninput="S.val['${f.k}']=this.value;schedule()">`;
+    return `<label class="form-control"><span class="text-xs font-semibold">${f.l}</span>${inp}<span class="hint">${f.h}</span></label>`;
+  }).join('');
+}
+function renderAll(){ renderMeta(); renderTable(); renderQual(); renderVal(); compute(); }
+
+// ---------- ACTIONS ----------
+let timer; function schedule(){ clearTimeout(timer); timer=setTimeout(()=>{ save(); compute(); },250); }
+function addYear(){ const last=S.years[S.years.length-1]; S.years.push(isNum(last)? +last+1 : ''); KEYS.forEach(k=>S.data[k].push('')); save(); renderTable(); compute(); }
+function removeYear(){ if(S.years.length<=2) return; S.years.shift(); KEYS.forEach(k=>S.data[k].shift()); save(); renderTable(); compute(); }
+function loadSample(){ S=sampleState(); save(); renderAll(); }
+function clearAll(){ if(confirm('Clear all entered data?')){ S=emptyState(); save(); renderAll(); } }
+function exportJSON(){ const b=new Blob([JSON.stringify(S,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=(S.meta.ticker||S.meta.name||'company').replace(/\W+/g,'_')+'_buffett.json'; a.click(); }
+function importJSON(e){ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const d=JSON.parse(r.result); const base=emptyState(); S={...base,...d,meta:{...base.meta,...d.meta},val:{...base.val,...d.val},qual:d.qual||{}}; KEYS.forEach(k=>{ if(!S.data[k]) S.data[k]=S.years.map(()=>''); }); save(); renderAll(); }catch(err){ alert('Invalid file'); } }; r.readAsText(f); }
+
+// ---------- VALUATION ----------
+function dcf(oe, g, r, gt, n){
+  if(oe==null || oe<=0 || r<=gt || n<1) return null;
+  let pv=0, cf=oe;
+  for(let t=1;t<=n;t++){ cf*=1+g; pv+=cf/Math.pow(1+r,t); }
+  const tv = cf*(1+gt)/(r-gt);
+  return pv + tv/Math.pow(1+r,n);
+}
+
+// ---------- COMPUTE ----------
+const charts={};
+function compute(){
+  const Y=S.years.length, D=S.data, V={}; Object.keys(S.val).forEach(k=>V[k]= k==='oeBasis'? S.val[k] : N(S.val[k]));
+  const tax=(V.tax??21)/100, maint=(V.maintPct??100)/100;
+  const P=[];
+  for(let i=0;i<Y;i++){
+    const g=k=>N(D[k][i]);
+    const rev=g('revenue'),gp=g('grossProfit'),sga=g('sga'),rnd=g('rnd'),da=g('da'),op=g('operatingIncome'),int=g('interest'),ni=g('netIncome'),sh=g('shares'),
+          capex=g('capex'),dwc=g('dWC'),dv=g('dividends'),bb=g('buybacks'),eq=g('equity'),debt=g('ltDebt'),cash=g('cash');
+    const oe = ni==null ? null : ni + (da||0) - (capex||0)*maint - (dwc||0);
+    const inv = eq==null ? null : eq + (debt||0) - (cash||0);
+    P.push({year:S.years[i],rev,gp,op,ni,sh,eq,debt,da,capex,dwc,dv,bb,cash,
+      gm:div(gp,rev), om:div(op,rev), nm:div(ni,rev),
+      sgaPct:div(sga,gp), rndPct:div(rnd,gp), daPct:div(da,gp), intPct:(op!=null&&op>0&&int!=null)? int/op : (int>0&&op!=null&&op<=0?Infinity:null),
+      roe:(eq!=null&&eq>0&&ni!=null)? ni/eq : null,
+      roic:(inv!=null&&inv>0&&op!=null)? op*(1-tax)/inv : null,
+      debtYears: debt==null||ni==null ? null : (debt<=0?0:(ni>0? debt/ni : Infinity)),
+      de:(eq!=null&&eq>0&&debt!=null)? debt/eq : null,
+      capexPct:(ni!=null&&ni>0&&capex!=null)? capex/ni : null,
+      eps:div(ni,sh), bvps:div(eq,sh), oe, oeps:div(oe,sh),
+      fcf:(ni==null||capex==null)?null: ni+(da||0)-capex-(dwc||0),
+      payout:div(dv,ni),
+      retained: ni==null?null: ni-(dv||0)-(bb||0)});
+  }
+  const col=k=>P.map(p=>p[k]);
+  const L = P[lastIdx(col('ni'))>=0 ? lastIdx(col('ni')) : Y-1] || {};
+
+  // owner earnings base & intrinsic value
+  const oepsArr=col('oeps');
+  const oeBase = V.oeBasis==='latest' ? lastVal(oepsArr) : avg(oepsArr.filter(x=>x!=null).slice(-3));
+  const r=(V.discount??10)/100, gr=(V.growth??0)/100, gt=(V.terminal??2.5)/100, n=Math.round(V.horizon??10), mos=(V.mos??30)/100;
+  const iv = dcf(oeBase,gr,r,gt,n);
+  const buy = iv==null?null: iv*(1-mos);
+  const price=V.price;
+  const actualMos = (iv&&price)? 1-price/iv : null;
+  const epsL = lastVal(col('eps'));
+  const ey = (price&&epsL!=null)? epsL/price : null;
+  const oey = (price&&oeBase!=null)? oeBase/price : null;
+
+  // consistency
+  const eps=col('eps'); let ups=0, comps=0, losses=0;
+  P.forEach((p,i)=>{ if(p.ni!=null&&p.ni<=0) losses++; if(i>0&&eps[i]!=null&&eps[i-1]!=null){ comps++; if(eps[i]>=eps[i-1]) ups++; } });
+  const bvCagr=cagr(col('bvps')), epsCagr=cagr(eps), revCagr=cagr(col('rev')), oeCagr=cagr(oepsArr), shCagr=(()=>{const a=col('sh'),i=firstIdx(a),j=lastIdx(a); return (i>=0&&j>i&&a[i]>0)? Math.pow(a[j]/a[i],1/(j-i))-1 : null;})();
+
+  // $1 retained test
+  let oneDollar=null, retainedSum=null, mcapChange=null;
+  { const sh=col('sh'), i=firstIdx(sh), j=lastIdx(sh);
+    if(V.startPrice&&price&&i>=0&&j>i){ retainedSum=P.slice(i+1,j+1).reduce((a,p)=>a+(p.retained||0),0); mcapChange=price*sh[j]-V.startPrice*sh[i]; if(retainedSum>0) oneDollar=mcapChange/retainedSum; } }
+
+  // ---------- TESTS ----------
+  const T=[];
+  const grade=(v,passF,warnF)=> v==null||Number.isNaN(v) ? 'na' : (passF(v)?'pass':(warnF(v)?'warn':'fail'));
+  const add=(cat,name,value,rule,status,why,good,bad)=>T.push({cat,name,value,rule,status,why,good,bad});
+  const gmA=avg(col('gm')), nmA=avg(col('nm')), roeA=avg(col('roe')), roicA=avg(col('roic')), sgaA=avg(col('sgaPct')), rndA=avg(col('rndPct')), daA=avg(col('daPct')), capA=avg(col('capexPct'));
+  const roeMin=Math.min(...col('roe').filter(x=>x!=null));
+
+  add('Moat','Gross margin (avg)',pct(gmA),'≥ 40% strong · 20–40% average · < 20% commodity',grade(gmA,v=>v>=.4,v=>v>=.2),
+    'Consistently high gross margins signal pricing power — customers pay more than the cost of making the product. Commodity businesses compete on price and show low margins.',
+    `High gross margin (${pct(gmA)}) suggests pricing power.`, `Low gross margin (${pct(gmA)}) points to a price-competitive, commodity-like business.`);
+  add('Moat','Net profit margin (avg)',pct(nmA),'≥ 20% excellent · 10–20% good · < 10% weak',grade(nmA,v=>v>=.2,v=>v>=.1),
+    'How much of every sale ends up as profit for owners. Buffett favours businesses that keep a large share of revenue.',
+    `Net margin of ${pct(nmA)} is attractive.`, `Net margin of only ${pct(nmA)} leaves little room for error.`);
+  add('Moat','SG&A as % of gross profit',pct(sgaA),'≤ 30% fantastic · 30–80% acceptable · > 80% poor',grade(sgaA,v=>v<=.3,v=>v<=.8),
+    'A business with a moat does not need to spend heavily on selling and overhead to defend its position.',
+    `Lean overhead: SG&A consumes only ${pct(sgaA)} of gross profit.`, `SG&A eats ${pct(sgaA)} of gross profit — the business must fight hard to sell.`);
+  add('Moat','R&D as % of gross profit',pct(rndA),'≤ 10% ideal · 10–30% watch · > 30% risky',grade(rndA,v=>v<=.1,v=>v<=.3),
+    'Heavy R&D means the advantage may depend on constantly out-inventing competitors, which is less durable than a brand or network.',
+    `Low dependence on R&D (${pct(rndA)}).`, `High R&D (${pct(rndA)} of gross profit) — the moat must be constantly rebuilt.`);
+  add('Profitability','Return on equity (avg)',pct(roeA)+(isFinite(roeMin)?` (min ${pct(roeMin)})`:''),'≥ 15% every year · 10–15% average · < 10% poor',grade(roeA,v=>v>=.15&&roeMin>=.12,v=>v>=.1),
+    "Buffett's key yardstick: how much profit the business earns on the owners' capital — consistently, without excessive debt. Note: very low or negative equity (due to buybacks) inflates ROE; check ROIC too.",
+    `High, consistent ROE (${pct(roeA)} average).`, `ROE of ${pct(roeA)} is below Buffett's ~15% hurdle.`);
+  add('Profitability','Return on invested capital (avg)',pct(roicA),'≥ 15% excellent · 10–15% fair · < 10% poor',grade(roicA,v=>v>=.15,v=>v>=.1),
+    'After-tax operating profit on all capital (equity + net debt). Removes the flattering effect of leverage.',
+    `ROIC of ${pct(roicA)} shows real economic profitability.`, `ROIC of ${pct(roicA)} suggests the business does not earn much on the capital it ties up.`);
+  add('Financial strength','Years to repay long-term debt',L.debtYears==null?'–':fx(L.debtYears,1)+' yrs','≤ 3 yrs excellent · 3–5 yrs acceptable · > 5 yrs risky',grade(L.debtYears,v=>v<=3,v=>v<=5),
+    'Long-term debt divided by net income. Wonderful businesses rarely need much debt and could repay it from a few years of earnings.',
+    `Debt could be repaid from ~${fx(L.debtYears,1)} years of earnings.`, `Debt equals ${L.debtYears===Infinity?'∞':fx(L.debtYears,1)} years of earnings — high leverage reduces safety.`);
+  add('Financial strength','Interest as % of operating income',pct(L.intPct),'≤ 15% good · 15–30% watch · > 30% risky',grade(L.intPct,v=>v<=.15,v=>v<=.3),
+    'Businesses with durable advantages generate enough cash that interest costs are a small fraction of operating profit.',
+    `Interest takes only ${pct(L.intPct)} of operating profit.`, `Interest absorbs ${pct(L.intPct)} of operating profit.`);
+  add('Financial strength','Debt-to-equity',L.de==null?'–':fx(L.de,2)+'x','≤ 0.5x conservative · 0.5–1.0x moderate · > 1.0x high',grade(L.de,v=>v<=.5,v=>v<=1),
+    'Buffett prefers companies that can thrive without leverage. (Ignore if equity is small due to large buybacks — then the debt-years test is more meaningful.)',
+    `Conservative balance sheet (D/E ${fx(L.de,2)}x).`, `Debt-to-equity of ${fx(L.de,2)}x is high.`);
+  add('Capital intensity','Capex as % of net income (avg)',pct(capA),'≤ 25% excellent · 25–50% good · > 50% capital-hungry',grade(capA,v=>v<=.25,v=>v<=.5),
+    'The less a company must reinvest just to keep going, the more cash is free for owners. Capital-hungry businesses rarely make owners rich.',
+    `Low capital needs: capex is ${pct(capA)} of earnings.`, `Capital-hungry: capex consumes ${pct(capA)} of earnings.`);
+  add('Capital intensity','D&A as % of gross profit',pct(daA),'≤ 10% excellent · 10–20% fair · > 20% heavy',grade(daA,v=>v<=.1,v=>v<=.2),
+    'High depreciation indicates heavy plant and equipment that must be replaced — a real cost of staying in business.',
+    `Light asset base (D&A ${pct(daA)} of gross profit).`, `Heavy asset base (D&A ${pct(daA)} of gross profit).`);
+  add('Consistency','Earnings consistency',comps?`EPS up in ${ups}/${comps} yrs, ${losses} loss yr(s)`:'–','EPS rising every year, no losses',
+    comps? (ups===comps&&losses===0?'pass':(ups/comps>=.6&&losses===0?'warn':'fail')) : 'na',
+    'Predictable, steadily rising earnings are a hallmark of a durable advantage and make valuation possible.',
+    `Steady earnings: EPS rose in ${ups} of ${comps} years.`, `Erratic earnings: EPS rose in only ${ups} of ${comps} years${losses?`, with ${losses} loss year(s)`:''}.`);
+  add('Consistency','EPS growth (CAGR)',pct(epsCagr),'≥ 7% good · 3–7% modest · < 3% weak',grade(epsCagr,v=>v>=.07,v=>v>=.03),
+    'Long-term growth in earnings per share is what ultimately drives the share price.',
+    `EPS compounding at ${pct(epsCagr)} per year.`, `EPS growth of ${pct(epsCagr)} per year is weak.`);
+  add('Consistency','Book value per share growth (CAGR)',pct(bvCagr),'≥ 10% good · 5–10% fair · < 5% weak',grade(bvCagr,v=>v>=.1,v=>v>=.05),
+    "Buffett long used per-share book value growth as a rough proxy for intrinsic value growth. Large buybacks/dividends depress it — interpret together with ROE.",
+    `Book value per share compounding at ${pct(bvCagr)}.`, `Book value per share grows only ${pct(bvCagr)} per year (may be due to large payouts).`);
+  add('Management','$1 retained → ≥ $1 market value',oneDollar==null?'–':fx(oneDollar,2)+'x','≥ 1.0x pass · 0.7–1.0x watch · < 0.7x fail',grade(oneDollar,v=>v>=1,v=>v>=.7),
+    'Every dollar management keeps (not paid out as dividends or buybacks) should create at least one dollar of market value. Needs the starting share price.',
+    `Each retained dollar created ${fx(oneDollar,2)} dollars of market value.`, `Each retained dollar created only ${fx(oneDollar,2)} dollars of market value.`);
+  add('Management','Share count trend (per year)',pct(shCagr,2),'Falling or flat · up < 1%/yr watch · > 1%/yr dilution',grade(shCagr,v=>v<=0.001,v=>v<=.01),
+    'Shrinking share counts (buybacks at sensible prices) increase each owner\u2019s slice; rising counts dilute owners.',
+    `Share count is ${shCagr<0?'shrinking':'flat'} (${pct(shCagr,2)}/yr).`, `Shares are being diluted by ${pct(shCagr,2)} per year.`);
+  add('Price','Price vs. intrinsic value',(iv&&price)?`${cur(price)} vs IV ${cur(iv)}`:'–',`Price ≤ buy price (IV − ${pct(mos,0)} margin of safety)`,
+    (iv&&price)? (price<=buy?'pass':(price<=iv?'warn':'fail')) : 'na',
+    'Even a wonderful business is a poor investment if you overpay. The margin of safety protects against errors in your estimates.',
+    `Trading below the buy price — margin of safety ${pct(actualMos)}.`, iv&&price&&price<=iv?`Below intrinsic value but without the full ${pct(mos,0)} margin of safety.`:`Price exceeds estimated intrinsic value (${cur(iv)}).`);
+  add('Price','Earnings yield vs. bond yield',ey==null?'–':`${pct(ey)} vs ${pct((V.treasury??0)/100)}`,'Earnings yield ≥ government bond yield',
+    (ey==null||V.treasury==null)?'na':(ey>=V.treasury/100?'pass':(ey>=.75*V.treasury/100?'warn':'fail')),
+    'Buffett compares a stock to a bond: earnings ÷ price is your "coupon". A great business growing its earnings can justify a yield near bond yields — but not far below.',
+    `Earnings yield of ${pct(ey)} beats the risk-free ${pct((V.treasury??0)/100)}.`, `Earnings yield of ${pct(ey)} is below the bond yield of ${pct((V.treasury??0)/100)}.`);
+
+  // fix warn bad-text for some (use "bad" for warn/fail)
+  // ---------- SCORES ----------
+  const pts={pass:2,warn:1,fail:0};
+  const scored=T.filter(t=>t.status!=='na');
+  const quantScore = scored.length ? scored.reduce((a,t)=>a+pts[t.status],0)/(scored.length*2) : null;
+  const qv=QUAL.map(q=>S.qual[q.k]).filter(v=>v===0||v===1||v===2);
+  const qualScore = qv.length ? qv.reduce((a,b)=>a+b,0)/(qv.length*2) : null;
+  const total = quantScore==null ? qualScore : (qualScore==null ? quantScore : quantScore*.7+qualScore*.3);
+
+  // ---------- RENDER RESULTS ----------
+  const sc = total==null?0:Math.round(total*100);
+  scoreRing.style.setProperty('--value',sc); scoreRing.textContent= total==null?'–':sc+'%';
+  scoreRing.className='radial-progress '+(sc>=75?'text-success':sc>=50?'text-warning':'text-error');
+  const nm=esc(S.meta.name||'This company');
+  let vt, vx;
+  if(total==null){ vt='Enter data to see the analysis'; vx='Start by loading the sample company or typing in your own figures.'; }
+  else if(sc>=75){ vt='Wonderful business economics'; vx=`${nm} shows the characteristics Buffett looks for: high returns on capital, strong margins and modest capital needs.`; }
+  else if(sc>=55){ vt='Good business with caveats'; vx=`${nm} has several Buffett-style qualities, but some weaknesses need a closer look before calling it a "wonderful business".`; }
+  else { vt='Not a classic Buffett business'; vx=`${nm} fails several of Buffett's core tests. It may still be a fine trade or turnaround, but it lacks the durable, self-funding economics Buffett prefers.`; }
+  const priceT=T.find(t=>t.name==='Price vs. intrinsic value');
+  if(priceT.status==='pass') vx+=' At today\u2019s price it also offers a margin of safety.';
+  else if(priceT.status==='warn') vx+=' The price is below estimated value, but the margin of safety is thin.';
+  else if(priceT.status==='fail') vx+=' However, at today\u2019s price it looks expensive relative to estimated intrinsic value.';
+  verdictTitle.textContent=vt; verdictText.innerHTML=vx;
+  const kpi=(l,v,s)=>`<div class="bg-slate-50 rounded-xl p-3"><div class="text-xs text-slate-500">${l}</div><div class="text-lg font-bold">${v}</div><div class="hint">${s||''}</div></div>`;
+  kpiStrip.innerHTML = kpi('Business numbers',quantScore==null?'–':Math.round(quantScore*100)+'%',`${scored.length} tests scored`) +
+    kpi('Qualitative judgment',qualScore==null?'–':Math.round(qualScore*100)+'%',`${qv.length}/${QUAL.length} answered`) +
+    kpi('Intrinsic value / share',cur(iv),price?`Price ${cur(price)} · buy below ${cur(buy)}`:'enter share price');
+
+  const cats=['Moat','Profitability','Financial strength','Capital intensity','Consistency','Management','Price'];
+  const catIcon={'Moat':'🏰','Profitability':'💰','Financial strength':'🛡️','Capital intensity':'🏭','Consistency':'📈','Management':'👔','Price':'🏷️'};
+  catCards.className='grid sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3';
+  catCards.innerHTML=cats.map(c=>{
+    const ts=T.filter(t=>t.cat===c&&t.status!=='na'); const s=ts.length? ts.reduce((a,t)=>a+pts[t.status],0)/(ts.length*2):null;
+    const cls=s==null?'p-na':s>=.75?'p-pass':s>=.5?'p-warn':'p-fail';
+    return `<div class="card-box !p-4 text-center"><div class="text-2xl">${catIcon[c]}</div><div class="font-semibold text-sm mt-1">${c}</div><div class="mt-2"><span class="pill ${cls}">${s==null?'n/a':Math.round(s*100)+'%'}</span></div></div>`;
+  }).join('');
+
+  const goods=T.filter(t=>t.status==='pass').map(t=>t.good), bads=T.filter(t=>t.status==='fail'||t.status==='warn').map(t=>(t.status==='warn'?'(Watch) ':'')+t.bad);
+  QUAL.forEach(q=>{ if(S.qual[q.k]===0) bads.push('Qualitative: '+q.t.replace('?','')+' — answered "No".'); });
+  if(S.meta.moat==='No clear moat') bads.push('You identified no clear moat — Buffett would usually pass.');
+  else if(S.meta.moat) goods.push('Moat source: '+esc(S.meta.moat)+'.');
+  strengths.innerHTML = goods.length? goods.map(g=>`<li>${g}</li>`).join('') : '<li class="text-slate-400">None yet</li>';
+  concerns.innerHTML = bads.length? bads.map(g=>`<li>${g}</li>`).join('') : '<li class="text-slate-400">None found</li>';
+
+  const lab={pass:'PASS',warn:'WATCH',fail:'FAIL',na:'NO DATA'};
+  testTable.innerHTML='<thead><tr><th>Area</th><th>Test</th><th>Result</th><th>Buffett rule of thumb</th><th>Status</th><th class="min-w-[300px]">Why it matters</th></tr></thead><tbody>'+
+    T.map(t=>`<tr><td class="whitespace-nowrap">${catIcon[t.cat]} ${t.cat}</td><td class="font-medium">${t.name}</td><td class="whitespace-nowrap font-mono">${t.value}</td><td class="text-xs">${t.rule}</td><td><span class="pill p-${t.status}">${lab[t.status]}</span></td><td class="text-xs text-slate-600">${t.why}</td></tr>`).join('')+'</tbody>';
+
+  const RR=[['Gross margin','gm',pct],['Operating margin','om',pct],['Net margin','nm',pct],['SG&A / gross profit','sgaPct',pct],['D&A / gross profit','daPct',pct],
+    ['Interest / operating income','intPct',pct],['ROE','roe',pct],['ROIC','roic',pct],['Debt-to-equity','de',x=>x==null?'–':fx(x,2)+'x'],['Debt / net income (yrs)','debtYears',x=>fx(x,1)],
+    ['Capex / net income','capexPct',pct],['Payout ratio (dividends)','payout',pct],['EPS','eps',x=>fx(x,2)],['Owner earnings','oe',x=>fx(x,0)],['Owner earnings / share','oeps',x=>fx(x,2)],
+    ['Free cash flow','fcf',x=>fx(x,0)],['Book value / share','bvps',x=>fx(x,2)]];
+  ratioTable.innerHTML='<thead><tr><th>Ratio</th>'+P.map(p=>`<th class="text-right">${esc(p.year)}</th>`).join('')+'</tr></thead><tbody>'+
+    RR.map(r=>`<tr><td>${r[0]}</td>${P.map(p=>`<td class="text-right font-mono">${r[2](p[r[1]])}</td>`).join('')}</tr>`).join('')+'</tbody>';
+
+  // owner earnings bridge
+  const Lp=P[P.length-1]||{};
+  const u=esc(S.meta.unit);
+  oeBridge.innerHTML=`<h3 class="font-bold mb-2">Owner earnings (latest year, ${esc(Lp.year)}) <span class="hint">in ${u}</span></h3>
+    <table class="table table-sm"><tbody>
+    <tr><td>Net income</td><td class="text-right font-mono">${fx(Lp.ni,0)}</td></tr>
+    <tr><td>+ Depreciation & amortization</td><td class="text-right font-mono">${fx(Lp.da,0)}</td></tr>
+    <tr><td>− Maintenance capex (${fx(V.maintPct,0)}% of ${fx(Lp.capex,0)})</td><td class="text-right font-mono">${fx(Lp.capex==null?null:Lp.capex*maint,0)}</td></tr>
+    <tr><td>− Increase in working capital</td><td class="text-right font-mono">${fx(Lp.dwc,0)}</td></tr>
+    <tr class="font-bold border-t-2"><td>= Owner earnings</td><td class="text-right font-mono">${fx(Lp.oe,0)}</td></tr>
+    <tr><td>Owner earnings per share</td><td class="text-right font-mono">${fx(Lp.oeps,2)}</td></tr>
+    <tr><td>Owner-earnings growth (CAGR) · revenue CAGR</td><td class="text-right font-mono">${pct(oeCagr)} · ${pct(revCagr)}</td></tr>
+    </tbody></table>
+    <p class="hint mt-2">Buffett (1986 letter): owner earnings are the cash an owner could take out of the business each year without harming its competitive position. They matter more than reported earnings.</p>`;
+
+  const bar = (iv&&price) ? Math.min(100, price/iv*100) : 0;
+  ivBox.innerHTML=`<h3 class="font-bold mb-2">Valuation summary</h3>
+    <table class="table table-sm"><tbody>
+    <tr><td>Owner earnings / share used (${V.oeBasis==='latest'?'latest year':'3-yr average'})</td><td class="text-right font-mono">${fx(oeBase,2)}</td></tr>
+    <tr><td>Growth ${pct(gr)} for ${n} yrs, then ${pct(gt)} · discount rate ${pct(r)}</td><td></td></tr>
+    <tr class="font-bold"><td>Intrinsic value per share</td><td class="text-right font-mono">${cur(iv)}</td></tr>
+    <tr><td>Buy-below price (${pct(mos,0)} margin of safety)</td><td class="text-right font-mono">${cur(buy)}</td></tr>
+    <tr><td>Current price</td><td class="text-right font-mono">${cur(price)}</td></tr>
+    <tr class="font-bold"><td>Actual margin of safety</td><td class="text-right font-mono ${actualMos==null?'':actualMos>=mos?'text-green-700':actualMos>=0?'text-yellow-700':'text-red-700'}">${pct(actualMos)}</td></tr>
+    <tr><td>Earnings yield · owner-earnings yield · bond yield</td><td class="text-right font-mono">${pct(ey)} · ${pct(oey)} · ${pct((V.treasury??0)/100)}</td></tr>
+    </tbody></table>
+    ${iv&&price?`<div class="mt-3"><div class="text-xs mb-1">Price as % of intrinsic value: <b>${fx(price/iv*100,0)}%</b></div>
+      <div class="w-full h-4 bg-slate-200 rounded-full relative overflow-hidden"><div class="h-4 ${price<=buy?'bg-green-500':price<=iv?'bg-yellow-400':'bg-red-500'}" style="width:${bar}%"></div>
+      <div class="absolute top-0 h-4 border-l-2 border-slate-800" style="left:${(1-mos)*100}%" title="buy price"></div></div>
+      <div class="hint mt-1">Black line = buy-below price. ${price>iv?'Price is above intrinsic value.':''}</div></div>`:''}
+    ${oeBase!=null&&oeBase<=0?'<p class="text-red-700 text-sm mt-2">Owner earnings are negative — a DCF is not meaningful. Buffett would not value such a business on earnings.</p>':''}
+    ${r<=gt?'<p class="text-red-700 text-sm mt-2">Discount rate must be higher than terminal growth.</p>':''}`;
+
+  const rs=[-2,-1,0,1,2].map(d=>r+d/100), gs=[-4,-2,0,2,4].map(d=>gr+d/100);
+  sensTable.innerHTML='<thead><tr><th>Discount ↓ / Growth →</th>'+gs.map(g=>`<th>${pct(g)}</th>`).join('')+'</tr></thead><tbody>'+
+    rs.map(rr=>'<tr><th>'+pct(rr)+'</th>'+gs.map(gg=>{ const v=dcf(oeBase,gg,rr,gt,n); const c=v==null||!price?'':(v*(1-mos)>=price?'bg-green-200':v>=price?'bg-green-50':'bg-red-50'); return `<td class="font-mono ${c}">${v==null?'–':fx(v,2)}</td>`; }).join('')+'</tr>').join('')+'</tbody>';
+
+  drawCharts(P);
+}
+
+function drawCharts(P){
+  const labels=P.map(p=>p.year);
+  const mk=(id,cfg)=>{ if(charts[id]) charts[id].destroy(); charts[id]=new Chart(document.getElementById(id),cfg); };
+  const pctAxis={ticks:{callback:v=>(v*100).toFixed(0)+'%'}};
+  const pctTip={callbacks:{label:c=>c.dataset.label+': '+pct(c.raw)}};
+  mk('ch1',{type:'bar',data:{labels,datasets:[
+    {label:'Revenue',data:P.map(p=>p.rev),backgroundColor:'#93c5fd',yAxisID:'y'},
+    {label:'Net income',data:P.map(p=>p.ni),backgroundColor:'#1e3a8a',yAxisID:'y1'},
+    {label:'Owner earnings',data:P.map(p=>p.oe),type:'line',borderColor:'#16a34a',backgroundColor:'#16a34a',yAxisID:'y1',tension:.3}]},
+    options:{scales:{y:{position:'left',title:{display:true,text:'Revenue'}},y1:{position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'Earnings'}}}}});
+  mk('ch2',{type:'line',data:{labels,datasets:[
+    {label:'Gross margin',data:P.map(p=>p.gm),borderColor:'#2563eb',tension:.3},
+    {label:'Operating margin',data:P.map(p=>p.om),borderColor:'#9333ea',tension:.3},
+    {label:'Net margin',data:P.map(p=>p.nm),borderColor:'#16a34a',tension:.3},
+    {label:'40% gross-margin line',data:P.map(()=>.4),borderColor:'#94a3b8',borderDash:[5,5],pointRadius:0}]},
+    options:{scales:{y:pctAxis},plugins:{tooltip:pctTip}}});
+  mk('ch3',{type:'line',data:{labels,datasets:[
+    {label:'ROE',data:P.map(p=>p.roe),borderColor:'#1e3a8a',tension:.3},
+    {label:'ROIC',data:P.map(p=>p.roic),borderColor:'#f59e0b',tension:.3},
+    {label:'15% hurdle',data:P.map(()=>.15),borderColor:'#ef4444',borderDash:[5,5],pointRadius:0}]},
+    options:{scales:{y:pctAxis},plugins:{tooltip:pctTip}}});
+  mk('ch4',{type:'line',data:{labels,datasets:[
+    {label:'EPS',data:P.map(p=>p.eps),borderColor:'#1e3a8a',tension:.3},
+    {label:'Owner earnings / share',data:P.map(p=>p.oeps),borderColor:'#16a34a',tension:.3},
+    {label:'Book value / share',data:P.map(p=>p.bvps),borderColor:'#9333ea',tension:.3,yAxisID:'y1'}]},
+    options:{scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'Book value / share'}}}}});
+}
+
+renderAll();
+</script>
+</body>
+</html>
